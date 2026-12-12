@@ -40,6 +40,13 @@ to `/ingest/live` next to the configured `/ingest/salts` URL (override it with
 `SINGULARITY_LIVE_URL`). `account_id` is the Steam account that last logged in
 on the PC. Reports are off when the ingest URL is not a Singularity URL.
 
+The running watcher also sends a heartbeat at startup and every minute to
+`/ingest/heartbeat` beside `/ingest/salts`, using the same token. The body
+contains only a random installation ID stored in `collector-id` alongside
+the local cache log. `--once` skips heartbeats. This works without console
+logging. Discord `/status` shows the last heartbeat; `/status alerts:on`
+enables private alerts after five minutes of silence, including PC sleep.
+
 To add `-condebug -conclearlog` to Deadlock's launch options (`-conclearlog`
 starts the log afresh on each launch), close Steam and run:
 

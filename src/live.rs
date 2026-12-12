@@ -280,7 +280,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("singularity-tail-{}", std::process::id()));
         std::fs::write(&path, "old line\n").unwrap();
         let mut tail = Tail::new(path.clone());
-        assert!(tail.read_lines().is_empty());
+        assert_eq!(tail.read_lines(), Vec::<String>::new());
 
         let append = |text: &str| {
             use std::io::Write;

@@ -53,6 +53,14 @@ fn live_url_for(ingest_url: &str) -> Option<String> {
 /// POSTs one JSON body with the collector token.
 pub(crate) fn post_json<T: Serialize>(url: &str, body: &T) -> Result<(), String> {
     let agent = HTTP_CLIENT.get_or_init(ureq::Agent::new_with_defaults);
+    post_with(agent, url, body)
+}
+
+pub(crate) fn post_with<T: Serialize>(
+    agent: &ureq::Agent,
+    url: &str,
+    body: &T,
+) -> Result<(), String> {
     let request = agent.post(url);
     let request = match ingest_token() {
         Some(token) => request.header("Authorization", format!("Bearer {token}")),

@@ -206,6 +206,7 @@ version = "0.3.3"
 dependencies = [
  "clap",
  "dirs",
+ "getrandom",
  "memchr",
  "notify",
  "serde",
