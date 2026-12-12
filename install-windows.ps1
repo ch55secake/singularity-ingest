@@ -299,9 +299,10 @@ function Set-StartupTask {
             } | Out-Null
         }
         'Create' {
-            Write-InstallLog -Level 'INFO' "Creating startup task..."
+            Write-InstallLog -Level 'INFO' "Registering startup task..."
 
             try {
+                $ErrorActionPreference = 'Stop'
                 # Run the collector without a console window. conhost --headless
                 # replaces the old VBScript wrapper, which newer Windows builds remove.
                 Remove-Item -Path (Join-Path -Path $InstallDir -ChildPath "run-hidden.vbs") -ErrorAction SilentlyContinue
@@ -324,10 +325,14 @@ function Set-StartupTask {
                     -MultipleInstances IgnoreNew `
                     -Hidden
 
-                # Register the task with the system
-                Register-ScheduledTask -TaskName $AppName -Action $taskAction -Trigger $taskTrigger -Principal $taskPrincipal -Settings $taskSettings -Description "Monitors Steam cache for Deadlock match replays and submits metadata to Singularity." | Out-Null
+                # Update in place. Deleting and immediately recreating a task can
+                # race Task Scheduler and return ERROR_ALREADY_EXISTS (0x800700b7).
+                Register-ScheduledTask -TaskName $AppName -TaskPath '\' -Action $taskAction `
+                    -Trigger $taskTrigger -Principal $taskPrincipal -Settings $taskSettings `
+                    -Description "Monitors Steam cache for Deadlock match replays and submits metadata to Singularity." `
+                    -Force -ErrorAction Stop | Out-Null
 
-                Write-InstallLog -Level 'SUCCESS' "Startup task created successfully."
+                Write-InstallLog -Level 'SUCCESS' "Startup task registered successfully."
             }
             catch {
                 Invoke-FatalError -ErrorMessage "Failed to create startup task." -DetailedError "Error: $($_.Exception.Message)`n`nThis could be due to:`n- Task Scheduler service not running`n- Conflicting task name`n- System policy restrictions"
@@ -415,20 +420,23 @@ try {
     Configure-SingularityEnvironment -ConfiguredUrl $IngestUrl -ConfiguredToken $Token
     $release = Get-LatestRelease
 
-    # Try to run uninstall script if it exists (clean uninstall before fresh install)
-    Write-Host "Removing scheduled tasks..." -ForegroundColor Cyan
+    # Keep the main task registered during upgrades unless opting out.
+    Write-Host "Preparing scheduled tasks..." -ForegroundColor Cyan
+    Stop-ScheduledTask -TaskName $AppName -TaskPath '\' -ErrorAction SilentlyContinue
     $tasksToRemove = @(
-        "$AppName",
         "$AppName-Watchdog",
         "$AppName-updater"
     )
+    if ($NoAutoStart) {
+        $tasksToRemove += $AppName
+    }
 
     foreach ($taskName in $tasksToRemove) {
-        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
         if ($task) {
             Write-Host "  - Removing task: $taskName" -ForegroundColor Gray
-            Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+            Stop-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false -ErrorAction Stop
         }
     }
 
@@ -527,7 +535,18 @@ try {
 
         # Start the main task
         try {
-            Start-ScheduledTask -TaskName $AppName
+            Start-ScheduledTask -TaskName $AppName -TaskPath '\' -ErrorAction Stop
+            $deadline = (Get-Date).AddSeconds(10)
+            do {
+                Start-Sleep -Milliseconds 500
+                $task = Get-ScheduledTask -TaskName $AppName -TaskPath '\' -ErrorAction Stop
+                $collector = Get-Process -Name $AppName -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -eq $downloadPath }
+                $running = $task.State -eq 'Running' -and $collector
+            } until ($running -or (Get-Date) -ge $deadline)
+            if (-not $running) {
+                throw "The startup task did not launch $downloadPath within 10 seconds."
+            }
             Write-InstallLog -Level 'SUCCESS' "Application started successfully with auto-start enabled."
         }
         catch {
@@ -637,8 +656,8 @@ if (-not $script:HasErrors) {
     # Check if auto-start is enabled
     $autoStartEnabled = $false
     try {
-        $task = Get-ScheduledTask -TaskName $AppName -ErrorAction SilentlyContinue
-        if ($task) {
+        $task = Get-ScheduledTask -TaskName $AppName -TaskPath '\' -ErrorAction SilentlyContinue
+        if ($task -and $task.State -ne 'Disabled') {
             $autoStartEnabled = $true
             Write-Host "[+] Auto-start is enabled" -ForegroundColor Green
             Write-Host "    The application will start automatically every time you log in." -ForegroundColor White
