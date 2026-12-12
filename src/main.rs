@@ -51,6 +51,7 @@ struct Args {
 
 mod error;
 mod game;
+mod heartbeat;
 mod ingestion_cache;
 mod launch_options;
 mod live;
@@ -243,6 +244,7 @@ fn main() {
     }
     if !args.once {
         std::thread::spawn(live::watch);
+        std::thread::spawn(heartbeat::watch);
     }
 
     if !args.command.is_empty() {
