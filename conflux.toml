@@ -1,0 +1,7 @@
+repository = "ch55secake/singularity-ingest"
+
+[artifacts]
+github_digests = true
+
+[artifacts.files]
+windows = "deadlock-api-ingest-windows-x86_64.exe"
